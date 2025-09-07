@@ -1,41 +1,92 @@
-FROM ros:noetic
+FROM osrf/ros:noetic-desktop-full-focal
 
-# Install dependencies
-RUN apt update && apt install -y \
-    ros-noetic-rqt-image-view \
-    ros-noetic-rqt-graph \
-    ros-noetic-rqt-topic \
-    ros-noetic-rqt-service-caller \
+# --- Evitar prompts interativos ---
+ARG DEBIAN_FRONTEND=noninteractive
+ENV TZ=America/Recife
+
+# --- Atualizações ---
+RUN apt-get update && apt-get upgrade -y
+
+# --- Dependências gerais ---
+RUN apt-get install -y \
     python3-pip \
     python3-opencv \
     python3-yaml \
-    ros-noetic-usb-cam \
+    usbutils \
+    git \
+    build-essential \
+    cmake \
+    wget \
+    libssl-dev \
+    libusb-1.0-0-dev \
+    pkg-config \
+    libgtk-3-dev \
+    libglfw3-dev
+
+# --- Ferramentas ROS úteis ---
+RUN apt-get install -y \
+    ros-noetic-catkin \
+    ros-noetic-rqt* \
     ros-noetic-cv-bridge \
     ros-noetic-image-transport \
     ros-noetic-sensor-msgs \
     ros-noetic-std-srvs \
-    ros-noetic-catkin
+    ros-noetic-tf2-tools \
+    ros-noetic-move-base \
+    ros-noetic-robot-localization \
+    ros-noetic-joint-state-publisher-gui \
+    ros-noetic-rqt-multiplot \
+    ros-noetic-rosbridge-server \
+    ros-noetic-tf2-web-republisher
 
-# Create workspace and ROS package
-RUN mkdir -p /ros_ws/src && \
-    cd /ros_ws/src && \
-    catkin_create_pkg camera_calibration rospy std_srvs sensor_msgs cv_bridge
+# --- RTAB-Map e Octomap ---
+RUN apt-get install -y \
+    ros-noetic-rtabmap* \
+    ros-noetic-octomap*
 
-# Copy Python script and launch file into the package
-COPY camera_calibrator_node.py /ros_ws/src/camera_calibration/scripts/camera_calibrator_node.py
-COPY launch /ros_ws/launch
+# --- Compilar librealsense do zero ---
+WORKDIR /opt
+RUN git clone https://github.com/IntelRealSense/librealsense.git
+WORKDIR /opt/librealsense
 
-# Make Python script executable
-RUN chmod +x /ros_ws/src/camera_calibration/scripts/camera_calibrator_node.py
+RUN mkdir -p build && cd build && \
+    cmake .. -DBUILD_EXAMPLES=true && \
+    make -j$(nproc --all) && \
+    make install
 
-# Build the workspace
-RUN /bin/bash -c "source /opt/ros/noetic/setup.bash && cd /ros_ws && catkin_make"
+# --- Regras udev (precisa de v4l-utils) ---
+RUN apt-get install -y v4l-utils
+RUN /bin/bash /opt/librealsense/scripts/setup_udev_rules.sh
 
-# Source environment in bashrc for runtime
+# --- Instalar pacotes ROS para RealSense (wrapper ROS) ---
+RUN apt-get install -y \
+    ros-noetic-realsense2-camera \
+    ros-noetic-realsense2-description
+
+# --- Cria workspace ---
+RUN mkdir -p /ros_ws/src
+WORKDIR /ros_ws/src
+
+# --- Cria pacote do projeto (Aruco_ros_noetic) ---
+RUN catkin_create_pkg Aruco_ros_noetic rospy std_srvs sensor_msgs cv_bridge
+
+# --- Copia código ---
+WORKDIR /ros_ws/src/Aruco_ros_noetic
+COPY camera_calibrator_node.py ./scripts/camera_calibrator_node.py
+COPY launch ./launch/
+
+# --- Permissão de execução ---
+RUN chmod +x ./scripts/camera_calibrator_node.py
+
+# --- Compila workspace ---
+WORKDIR /ros_ws
+RUN /bin/bash -c "source /opt/ros/noetic/setup.bash && catkin_make"
+
+# --- Sourcing automático ---
 SHELL ["/bin/bash", "-c"]
 RUN echo "source /opt/ros/noetic/setup.bash && source /ros_ws/devel/setup.bash" >> ~/.bashrc
 
-# Set working directory and default launch command
+# --- Diretório final ---
 WORKDIR /ros_ws
-# CMD ["roslaunch", "ros_ws/launch/camera_calibration.launch"]
 CMD ["bash"]
+

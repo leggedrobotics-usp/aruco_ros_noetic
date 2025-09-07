@@ -5,7 +5,6 @@ ENV DEBIAN_FRONTEND=noninteractive
 # --- Dependências de ROS e do sistema ---
 RUN apt-get update && apt-get install -y \
     ros-noetic-rqt-image-view \
-    ros-noetic-usb-cam \
     ros-noetic-rviz \
     ros-noetic-rqt-graph \
     ros-noetic-rqt-topic \
@@ -14,9 +13,10 @@ RUN apt-get update && apt-get install -y \
     python3-pip \
     git \
     build-essential \
-    ros-noetic-fiducial-msgs \ 
+    ros-noetic-fiducial-msgs \
     ros-noetic-tf \
-    && rosdep update
+    ros-noetic-realsense2-camera && \
+    rosdep update
 
 # --- Cria o workspace catkin ---
 RUN mkdir -p /ros_ws/src
@@ -37,8 +37,7 @@ COPY aruco_to_fiducial_publisher.py /ros_ws/src/aruco_bridge/scripts/aruco_to_fi
 # --- Permissão de execução ---
 RUN chmod +x /ros_ws/src/aruco_bridge/scripts/aruco_to_fiducial_publisher.py
 
-# --- Copia arquivos de calibração e launch ---
-COPY camera_calibration/my_webcam.yaml /ros_ws/calibrations/my_webcam.yaml
+# --- Copia arquivos de launch ---
 COPY launch /ros_ws/launch
 
 # --- Instala dependências e compila ---

@@ -133,7 +133,7 @@ class CameraCalibratorNode:
         calib_data = {
             "image_width": int(img_shape[0]),
             "image_height": int(img_shape[1]),
-            "camera_name": "my_webcam",
+            "camera_name": "realsense_d455",
             "camera_matrix": {
                 "rows": 3,
                 "cols": 3,

@@ -1,16 +1,16 @@
 # enable x11 
 xhost +local:root
 
-#build and run the app
-docker build -t ros_noetic_webcam_aruco .
+# build and run the app
+docker build -t ros_noetic_realsense_aruco .
 
 docker image prune --force
 
 docker run -it --rm \
-    --device=/dev/video0 \
+    --device=/dev/bus/usb \
     -e DISPLAY=$DISPLAY \
     -v /tmp/.X11-unix:/tmp/.X11-unix \
-    ros_noetic_webcam_aruco
+    ros_noetic_realsense_aruco
 
 # run the app within the container
 source /ros_ws/devel/setup.bash
@@ -24,3 +24,4 @@ rqt_image_view
 
 # check aruco detections topic
 rostopic echo /aruco_marker_publisher/markers
+

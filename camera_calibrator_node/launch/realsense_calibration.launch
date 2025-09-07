@@ -1,0 +1,21 @@
+<launch>
+  <node pkg="realsense2_camera" type="realsense2_camera_node" name="realsense_camera" output="screen">
+    <param name="enable_color" value="true"/>
+    <param name="enable_depth" value="true"/>
+    <param name="color_width" value="640"/>
+    <param name="color_height" value="480"/>
+    <param name="color_fps" value="30"/>
+    <param name="depth_width" value="640"/>
+    <param name="depth_height" value="480"/>
+    <param name="depth_fps" value="30"/>
+    <param name="camera_frame_id" value="realsense_link"/>
+  </node>
+
+  <node pkg="Aruco_ros_noetic" type="camera_calibrator_node.py" name="camera_calibrator" output="screen">
+    <param name="chessboard_shape" value="[8,5]" />
+    <param name="square_size" value="0.028" />
+    <param name="image_topic" value="/camera/color/image_raw" />
+    <param name="output_file" value="/tmp/camera_calibration.yaml" />
+    <param name="num_captures" value="20" />
+  </node>
+</launch>

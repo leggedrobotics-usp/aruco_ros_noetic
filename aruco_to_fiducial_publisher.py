@@ -10,7 +10,7 @@ class ArucoToFiducialPublisher:
     def __init__(self):
         rospy.init_node('aruco_to_fiducial_publisher')
 
-        self.camera_frame = rospy.get_param('~camera_frame', 'usb_cam')
+        self.camera_frame = rospy.get_param('~camera_frame', 'camera_color_optical_frame')
         self.marker_topic = rospy.get_param('~marker_topic', '/aruco_marker_publisher/markers')
 
         self.publisher = rospy.Publisher('/fiducial_transforms', FiducialTransformArray, queue_size=10)
