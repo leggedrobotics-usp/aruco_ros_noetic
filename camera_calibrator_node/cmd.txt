@@ -7,7 +7,7 @@ docker build -t ros_camera_calibration .
 docker image prune --force
 
 docker run -it --rm \
-    --device=/dev/video0 \
+    --privileged \
     -e DISPLAY=$DISPLAY \
     -v /tmp/.X11-unix:/tmp/.X11-unix \
     ros_camera_calibration
