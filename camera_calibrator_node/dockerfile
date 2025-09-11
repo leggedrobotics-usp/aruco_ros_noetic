@@ -1,11 +1,8 @@
-# Usa a imagem oficial do ROS Noetic com ambiente de desktop completo
 FROM osrf/ros:noetic-desktop-full-focal
 
-# --- Configuração de ambiente para evitar prompts interativos ---
 ARG DEBIAN_FRONTEND=noninteractive
 ENV TZ=America/Sao_Paulo
 
-# --- Instala todas as dependências do sistema e do ROS em um único passo ---
 RUN apt-get update && apt-get install -y --no-install-recommends \
     # Ferramentas de sistema e build
     build-essential \
@@ -33,7 +30,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # Limpa o cache do apt para reduzir o tamanho da imagem
     && rm -rf /var/lib/apt/lists/*
 
-# --- Passo 1: Compilar o driver librealsense (SDK) do zero ---
 WORKDIR /
 RUN git clone --depth 1 --branch v2.50.0 https://github.com/IntelRealSense/librealsense.git && \
     cd librealsense && \
@@ -44,32 +40,22 @@ RUN git clone --depth 1 --branch v2.50.0 https://github.com/IntelRealSense/libre
     cd / && \
     rm -rf librealsense
 
-# --- Passo 2: Configurar o workspace do ROS ---
 RUN mkdir -p /ros_ws/src
 WORKDIR /ros_ws/src
-
-# --- Adiciona o pacote realsense-ros para ser compilado no nosso workspace ---
 RUN git clone --depth 1 --branch 2.3.2 https://github.com/IntelRealSense/realsense-ros.git
 
 # --- Cria o seu pacote do projeto ---
 RUN catkin_create_pkg Aruco_ros_noetic rospy std_srvs sensor_msgs cv_bridge
-
-# --- Copia os arquivos do seu projeto para dentro do contêiner ---
 WORKDIR /ros_ws/src/Aruco_ros_noetic
 COPY camera_calibrator_node.py ./scripts/
 COPY launch ./launch/
 
-# --- Dá permissão de execução ao script Python ---
 RUN chmod +x ./scripts/camera_calibrator_node.py
 
-# --- Passo 3: Compila o workspace inteiro (seu pacote + realsense-ros) ---
 WORKDIR /ros_ws
-# ✨ A CORREÇÃO ESTÁ AQUI: --skip-keys=librealsense2 ✨
 RUN /bin/bash -c "source /opt/ros/noetic/setup.bash && rosdep update && rosdep install --from-paths src --ignore-src -r -y --skip-keys=librealsense2 && catkin_make"
 
-# --- Configura o .bashrc para sourcing automático em terminais interativos ---
 RUN echo "source /ros_ws/devel/setup.bash" >> ~/.bashrc
 
-# --- Define o diretório de trabalho final e o comando padrão ---
 WORKDIR /ros_ws
 CMD ["bash"]
