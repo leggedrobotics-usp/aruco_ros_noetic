@@ -6,22 +6,22 @@
 CONTAINER_NAME="ros_calibration_container"
 
 # Define a function to handle cleanup when the script is interrupted.
-cleanup() {
-    echo ""
-    echo "--- Cleaning up resources ---"
-    
-    echo "Stopping and removing container: $CONTAINER_NAME"
-    # The '|| true' prevents errors if the container doesn't exist.
-    docker stop $CONTAINER_NAME > /dev/null 2>&1 || true
-    docker rm $CONTAINER_NAME > /dev/null 2>&1 || true
-
-    # Clean up X11 forwarding rules.
-    xhost -local:root 2>/dev/null
-
-    echo "Cleanup complete."
-    # Exit the script cleanly.
-    exit 0
-}
+#cleanup() {
+#    echo ""
+#    echo "--- Cleaning up resources ---"
+#    
+#    echo "Stopping and removing container: $CONTAINER_NAME"
+#    # The '|| true' prevents errors if the container doesn't exist.
+#    docker stop $CONTAINER_NAME > /dev/null 2>&1 || true
+#    docker rm $CONTAINER_NAME > /dev/null 2>&1 || true
+#
+#    # Clean up X11 forwarding rules.
+#    xhost -local:root 2>/dev/null
+#
+#    echo "Cleanup complete."
+#    # Exit the script cleanly.
+#    exit 0
+#}
 
 # Set the trap to call the cleanup function on exit signals.
 trap cleanup INT TERM EXIT
