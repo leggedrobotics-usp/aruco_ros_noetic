@@ -64,6 +64,7 @@ RUN chmod +x ./scripts/camera_calibrator_node.py
 
 # --- Passo 3: Compila o workspace inteiro (seu pacote + realsense-ros) ---
 WORKDIR /ros_ws
+# ✨ A CORREÇÃO ESTÁ AQUI: --skip-keys=librealsense2 ✨
 RUN /bin/bash -c "source /opt/ros/noetic/setup.bash && rosdep update && rosdep install --from-paths src --ignore-src -r -y --skip-keys=librealsense2 && catkin_make"
 
 # --- Configura o .bashrc para sourcing automático em terminais interativos ---

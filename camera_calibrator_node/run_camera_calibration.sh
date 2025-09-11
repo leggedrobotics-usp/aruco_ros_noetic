@@ -1,119 +1,87 @@
 #!/bin/bash
 
-# Script para construir e rodar o contêiner de calibração com ferramentas GUI
+# Script to build and run the calibration container with a stable GUI setup.
 
-# Define a trap para limpeza ao pressionar Ctrl+C ou ao sair
-trap cleanup INT TERM EXIT
+# Define a fixed name for our container for easy management.
+CONTAINER_NAME="ros_calibration_container"
 
-echo "=== Iniciando Setup de Calibração de Câmera ROS ==="
-
-# Habilita encaminhamento X11
-echo "Habilitando encaminhamento X11..."
-xhost +local:root
-
-# Constrói a imagem Docker
-echo "Construindo imagem Docker..."
-docker build -t ros_camera_calibration .
-
-# Limpa imagens Docker pendentes (dangling)
-echo "Limpando imagens antigas..."
-docker image prune --force
-
-# Array para armazenar PIDs dos terminais para limpeza
-TERMINAL_PIDS=()
-
-# Função para abrir um novo terminal e executar um comando
-open_terminal_tab() {
-    local title="$1"
-    local command="$2"
-    local pid
-
-    if command -v gnome-terminal > /dev/null 2>&1; then
-        gnome-terminal --tab --title="$title" -- bash -c "$command; exec bash" &
-        pid=$!
-        TERMINAL_PIDS+=($pid)
-    else
-        echo "Aviso: gnome-terminal não encontrado. Tente instalar ou execute os comandos manualmente."
-        echo "Comando para '$title': $command"
-        return 1
-    fi
-}
-
-# Função para limpar terminais e contêiner
+# Define a function to handle cleanup when the script is interrupted.
 cleanup() {
     echo ""
-    echo "Limpando recursos..."
+    echo "--- Cleaning up resources ---"
+    
+    echo "Stopping and removing container: $CONTAINER_NAME"
+    # The '|| true' prevents errors if the container doesn't exist.
+    docker stop $CONTAINER_NAME > /dev/null 2>&1 || true
+    docker rm $CONTAINER_NAME > /dev/null 2>&1 || true
 
-    # Mata todos os processos de terminal abertos
-    for pid in "${TERMINAL_PIDS[@]}"; do
-        if kill -0 $pid 2>/dev/null; then
-            echo "Fechando terminal com PID: $pid"
-            kill $pid 2>/dev/null
-        fi
-    done
-
-    # Encontra e para o contêiner em execução
-    local running_container=$(docker ps -q --filter "ancestor=ros_camera_calibration" | head -n 1)
-    if [ ! -z "$running_container" ]; then
-        echo "Parando o contêiner: $running_container"
-        docker stop $running_container > /dev/null
-    fi
-
-    # Limpa encaminhamento X11
+    # Clean up X11 forwarding rules.
     xhost -local:root 2>/dev/null
 
-    echo "Limpeza completa."
+    echo "Cleanup complete."
+    # Exit the script cleanly.
     exit 0
 }
 
-# Inicia o contêiner principal em um terminal interativo
-echo "Iniciando o contêiner principal..."
-# Comando roslaunch atualizado para usar Aruco_ros_noetic
-MAIN_CONTAINER_CMD="docker run -it --rm --privileged -e DISPLAY=\$DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix ros_camera_calibration bash -c 'source /ros_ws/devel/setup.bash && roslaunch Aruco_ros_noetic realsense_calibration.launch & echo \"Launch iniciado em background. Pressione Ctrl+C para parar.\"; bash'"
-open_terminal_tab "Contêiner Principal" "$MAIN_CONTAINER_CMD"
+# Set the trap to call the cleanup function on exit signals.
+trap cleanup INT TERM EXIT
 
-# Espera o contêiner iniciar
-echo "Aguardando o contêiner iniciar..."
-sleep 8
+# --- Main Script Execution ---
+echo "=== Starting ROS Camera Calibration Setup ==="
 
-# Busca o ID do contêiner
-echo "Procurando pelo contêiner em execução..."
-CONTAINER_ID=""
-for i in {1..15}; do
-    CONTAINER_ID=$(docker ps -q --filter "ancestor=ros_camera_calibration" | head -n 1)
-    if [ ! -z "$CONTAINER_ID" ]; then
-        echo "Contêiner encontrado: $CONTAINER_ID"
-        break
-    fi
-    echo "Tentativa $i/15 - Procurando pelo contêiner..."
-    sleep 2
-done
+# 1. Enable X11 forwarding for GUI applications from the container.
+echo "Enabling X11 forwarding..."
+xhost +local:root
 
-if [ -z "$CONTAINER_ID" ]; then
-    echo "Erro: Não foi possível encontrar o ID do contêiner em execução."
-    cleanup
-fi
+# 2. Build the Docker image, forcing a rebuild only if needed.
+#    Remove --no-cache for faster builds after the first success.
+echo "Building Docker image..."
+docker build -t ros_camera_calibration .
 
-# Espera o ROS inicializar
-echo "Aguardando o ROS inicializar completamente..."
+# 3. Ensure any old container with the same name is removed.
+echo "Removing old container (if it exists)..."
+docker stop $CONTAINER_NAME > /dev/null 2>&1 || true
+docker rm $CONTAINER_NAME > /dev/null 2>&1 || true
+
+# 4. Start the persistent container in the background.
+# 4. Start the persistent container in the background.
+echo "Starting persistent container in the background..."
+docker run -d \
+    --name $CONTAINER_NAME \
+    --privileged \
+    -e DISPLAY=$DISPLAY \
+    -v /tmp/.X11-unix:/tmp/.X11-unix \
+    -v "$(pwd)/../calib:/ros_ws/calib_output" \
+    ros_camera_calibration \
+    tail -f /dev/null # This command keeps the container alive.
+
+echo "Waiting for container to initialize..."
 sleep 5
 
-# Abre o rqt_image_view
-echo "Abrindo rqt_image_view..."
-RQT_IMAGE_CMD="docker exec -it $CONTAINER_ID bash -c 'source /ros_ws/devel/setup.bash && rqt_image_view'"
-open_terminal_tab "RQT Image View" "$RQT_IMAGE_CMD"
+# 5. Define the commands to be executed in the new terminals.
+ROS_LAUNCH_CMD="docker exec -it $CONTAINER_NAME bash -c 'source /ros_ws/devel/setup.bash && roslaunch Aruco_ros_noetic realsense_calibration.launch'"
+RQT_IMAGE_CMD="docker exec -it $CONTAINER_NAME bash -c 'source /ros_ws/devel/setup.bash && rqt_image_view'"
+RQT_SERVICE_CMD="docker exec -it $CONTAINER_NAME bash -c 'source /ros_ws/devel/setup.bash && rqt --standalone rqt_service_caller'"
+
+# 6. Open the control terminals.
+echo "Opening control terminals..."
+
+# The '; exec bash' is crucial to keep the tab open if the primary command exits.
+gnome-terminal --tab --title="ROS Launch" -- bash -c "$ROS_LAUNCH_CMD; exec bash"
 sleep 2
+gnome-terminal --tab --title="RQT Image View" -- bash -c "$RQT_IMAGE_CMD; exec bash"
+sleep 2
+gnome-terminal --tab --title="RQT Service Caller" -- bash -c "$RQT_SERVICE_CMD; exec bash"
 
-# Abre o rqt_service_caller
-echo "Abrindo rqt_service_caller..."
-RQT_SERVICE_CMD="docker exec -it $CONTAINER_ID bash -c 'source /ros_ws/devel/setup.bash && rqt --standalone rqt_service_caller'"
-open_terminal_tab "RQT Service Caller" "$RQT_SERVICE_CMD"
-
-echo -e "\n=== Setup Completo ===\n"
-echo "Use a aba 'RQT Service Caller' para chamar o serviço /capture_frame e capturar imagens."
-echo "Use a aba 'RQT Image View' para visualizar os tópicos /camera/color/image_raw e /calibration/debug_image."
-echo "Pressione Ctrl+C neste terminal para encerrar tudo."
+# --- Final Step: Keep the main script alive ---
+echo -e "\n=== Setup Complete ===\n"
+echo "All control windows have been launched."
+echo "You can now use the RQT windows to perform the calibration."
+echo "Press Ctrl+C in THIS terminal to stop the container and clean up."
 echo ""
 
-# Mantém o script em execução para que a função de cleanup funcione
-wait
+# This loop keeps the script alive until Ctrl+C is pressed,
+# preventing the 'trap cleanup EXIT' from triggering prematurely.
+while true; do
+    sleep 1
+done

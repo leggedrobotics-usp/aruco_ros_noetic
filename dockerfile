@@ -1,54 +1,85 @@
-FROM ros:noetic-ros-base
+# Dockerfile Unificado para Detecção de ArUco com RealSense D455
+# Baseado no método de compilação do zero para máxima estabilidade.
 
-ENV DEBIAN_FRONTEND=noninteractive
+# Usa a imagem oficial do ROS Noetic com ambiente de desktop completo
+FROM osrf/ros:noetic-desktop-full-focal
 
-# --- Dependências de ROS e do sistema ---
-RUN apt-get update && apt-get install -y \
-    ros-noetic-rqt-image-view \
-    ros-noetic-rviz \
-    ros-noetic-rqt-graph \
-    ros-noetic-rqt-topic \
-    python3-rosdep \
-    python3-catkin-tools \
-    python3-pip \
-    git \
+# --- Configuração de ambiente para evitar prompts interativos ---
+ARG DEBIAN_FRONTEND=noninteractive
+ENV TZ=America/Sao_Paulo
+
+# --- Instala todas as dependências do sistema e do ROS em um único passo ---
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    # Ferramentas de sistema e build
     build-essential \
-    ros-noetic-fiducial-msgs \
+    cmake \
+    git \
+    usbutils \
+    v4l-utils \
+    wget \
+    # Dependências para compilar librealsense
+    libssl-dev \
+    libusb-1.0-0-dev \
+    pkg-config \
+    libgtk-3-dev \
+    libglfw3-dev \
+    # Dependências Python
+    python3-pip \
+    python3-opencv \
+    python3-yaml \
+    # Pacotes ROS essenciais
+    ros-noetic-catkin \
+    ros-noetic-cv-bridge \
+    ros-noetic-ddynamic-reconfigure \
+    ros-noetic-image-transport \
     ros-noetic-tf \
-    ros-noetic-realsense2-camera && \
-    rosdep update
+    # Ferramentas de visualização e depuração
+    ros-noetic-rqt* \
+    ros-noetic-rviz \
+    ros-noetic-tf2-tools \
+    # Limpa o cache do apt para reduzir o tamanho da imagem
+    && rm -rf /var/lib/apt/lists/*
 
-# --- Cria o workspace catkin ---
+# --- Passo 1: Compilar o driver librealsense (SDK) do zero ---
+WORKDIR /
+# Usando versões conhecidas e estáveis
+RUN git clone --depth 1 --branch v2.50.0 https://github.com/IntelRealSense/librealsense.git && \
+    cd librealsense && \
+    mkdir build && cd build && \
+    cmake ../ -DBUILD_EXAMPLES=false -DBUILD_GRAPHICAL_EXAMPLES=false -DCMAKE_BUILD_TYPE=Release && \
+    make -j$(nproc) && \
+    make install && \
+    cd / && \
+    rm -rf librealsense
+
+# --- Passo 2: Configurar o workspace do ROS ---
 RUN mkdir -p /ros_ws/src
 WORKDIR /ros_ws/src
 
-# --- Clona o aruco_ros ---
-RUN git clone https://github.com/pal-robotics/aruco_ros.git && \
-    cd aruco_ros && git checkout noetic-devel
+# --- Adiciona os pacotes ROS necessários (RealSense e ArUco) para serem compilados ---
+RUN git clone --depth 1 --branch 2.3.2 https://github.com/IntelRealSense/realsense-ros.git
+RUN git clone --depth 1 --branch noetic-devel https://github.com/pal-robotics/aruco_ros.git
 
-# --- Cria o pacote aruco_bridge (para o script Python) ---
-RUN /bin/bash -c "source /opt/ros/noetic/setup.bash && \
-    cd /ros_ws/src && \
-    catkin_create_pkg aruco_bridge rospy fiducial_msgs tf geometry_msgs std_msgs"
+# --- Cria um pacote para seus scripts e launch files customizados ---
+RUN catkin_create_pkg aruco_project rospy sensor_msgs std_msgs tf geometry_msgs
 
-# --- Copia script python para o pacote ---
-COPY aruco_to_fiducial_publisher.py /ros_ws/src/aruco_bridge/scripts/aruco_to_fiducial_publisher.py
+# --- Copia os arquivos do seu projeto para dentro do contêiner ---
+WORKDIR /ros_ws/src/aruco_project
 
-# --- Permissão de execução ---
-RUN chmod +x /ros_ws/src/aruco_bridge/scripts/aruco_to_fiducial_publisher.py
+# Copia seus scripts para a raiz do pacote ('.') e a pasta launch
+COPY aruco_to_fiducial_publisher.py .
+COPY launch ./launch/
 
-# --- Copia arquivos de launch ---
-COPY launch /ros_ws/launch
+# --- Dá permissão de execução ao script na raiz do pacote ---
+RUN chmod +x ./aruco_to_fiducial_publisher.py
 
-# --- Instala dependências e compila ---
+# --- Passo 3: Compila o workspace inteiro (realsense-ros, aruco_ros e seu pacote) ---
 WORKDIR /ros_ws
-RUN rosdep install --from-paths src --ignore-src -r -y
-RUN /bin/bash -c "source /opt/ros/noetic/setup.bash && catkin build"
+RUN /bin/bash -c "source /opt/ros/noetic/setup.bash && rosdep update && rosdep install --from-paths src --ignore-src -r -y --skip-keys=librealsense2 && catkin_make"
 
-# --- Sourcing automático ---
-RUN echo "source /opt/ros/noetic/setup.bash" >> ~/.bashrc && \
-    echo "source /ros_ws/devel/setup.bash" >> ~/.bashrc
+# --- Configura o .bashrc para sourcing automático em terminais interativos ---
+RUN echo "source /ros_ws/devel/setup.bash" >> ~/.bashrc
 
+# --- Define o diretório de trabalho final e o comando padrão ---
 WORKDIR /ros_ws
 CMD ["bash"]
-
